@@ -14,7 +14,7 @@ function show(view){for(const id of ['access','dashboard','editor'])$(id).hidden
 function connected(){return !!token&&Date.now()<sessionExp}
 function network(){const el=$('network');el.textContent=navigator.onLine?'Red disponible':'Sin conexión · Captura local';}
 addEventListener('online',network);addEventListener('offline',network);network();
-function enableControls(){for(const b of document.querySelectorAll('button'))b.disabled=busy; $('back').disabled=busy||step===0}
+function enableControls(){for(const b of document.querySelectorAll('button'))b.disabled=busy; $('back').disabled=busy||step===0;if(vault)$('new').disabled=busy||!dpa||!vault.events.some(e=>e.abierto!==false)}
 async function task(fn){if(busy)return;busy=true;enableControls();try{await fn()}catch(e){say(e?.message||'No se completó la operación.',true)}finally{busy=false;enableControls()}}
 function config(){return {api:endpoint(ENDPOINTS.api).href,login:endpoint(ENDPOINTS.login).href}}
 $('api').value=ENDPOINTS.api;$('login').value=ENDPOINTS.login;
@@ -37,40 +37,49 @@ $('exchange').onclick=()=>task(async()=>{
  if(typeof r.token!=='string'||!/^[a-f0-9]{64}$/.test(r.token)||!Number.isFinite(r.exp)||r.exp<=Date.now())throw Error('Sesión inválida.');
  user=r.usuario;token=r.token;sessionExp=r.exp;prueba='';$('code').value='';$('openLogin').hidden=true;
  say('Cuenta autorizada. Prepara o desbloquea el almacenamiento local.');
- if(vault){showDashboard();say('Sesión institucional renovada.');}
+ if(vault){showDashboard();await prepareFieldData();}
 });
 $('createVault').onclick=()=>task(async()=>{
  if(!connected())throw Error('Primero autoriza tu cuenta institucional en línea.');
  ensureAccount(user);const c=config();vault={owner:user.m,config:c,events:[],records:[],eventUpdated:null};
  try{key=await createVault($('pass').value,vault)}catch(e){vault=null;throw e}finally{$('pass').value=''}
- showDashboard();say('Almacenamiento local cifrado preparado. Actualiza los eventos antes de salir a campo.');
+ showDashboard();await prepareFieldData();
 });
 $('unlock').onclick=()=>task(async()=>{
  const result=await unlockVault($('pass').value);$('pass').value='';
  if(user&&result.value.owner!==user.m)throw Error('La cuenta no coincide con el dispositivo.');
  const fixed=config();if(result.value.config.api!==fixed.api||result.value.config.login!==fixed.login)throw Error('El almacenamiento fue configurado con otras URL; consulte al administrador antes de migrarlo.');
  key=result.key;vault=result.value;dpa=await getDpa(key);
- showDashboard();say(connected()?'Almacenamiento desbloqueado.':'Modo sin sesión de servidor: captura local disponible; para sincronizar se requiere reautorizar.');
+ showDashboard();if(connected()&&navigator.onLine)await prepareFieldData();else say(dpa&&vault.events.length?'Listo para trabajar sin conexión.':'Almacenamiento desbloqueado; completa la preparación en línea antes de salir.');
 });
 function showDashboard(){
  show('dashboard');$('who').textContent='Dispositivo: '+vault.owner+' · '+(connected()?'Sesión activa':'Sin sesión de servidor');
  $('eventCount').textContent=vault.events.length+' eventos descargados'+(vault.eventUpdated?' · '+new Date(vault.eventUpdated).toLocaleString('es-EC'):'');
- $('dpaStatus').textContent=dpa?dpa.length+' componentes territoriales cargados (asignación preliminar).':'No hay paquete territorial; importe el insumo oficial antes de finalizar una evaluación.';
- $('new').disabled=busy||!vault.events.length;
+ $('dpaStatus').textContent=dpa?'Territorio preparado · '+dpa.length+' componentes':'Territorio pendiente de descargar.';
+ $('new').disabled=busy||!dpa||!vault.events.some(e=>e.abierto!==false);
  const parent=$('records');parent.replaceChildren();
  if(!connected()){const b=$el('button','Reautorizar sesión');b.className='secondary';b.onclick=()=>{show('access');say('Autoriza la cuenta vinculada. No es necesario recrear el almacenamiento.')};parent.append(b)}
  if(!vault.records.length)parent.append($el('p','No hay evaluaciones locales.'));
  for(const r of vault.records){const card=$el('div');card.className='record';const event=vault.events.find(x=>x.id_evento===r.evento);card.append($el('strong',event?.nombre_evento||'Evento guardado'),$el('p',({draft:'Borrador local',pending:'Pendiente de sincronización',sent:'Recibida por el servidor'})[r.status]||r.status),$el('p',r.receipt?.codigo||'ID local: '+r.id.slice(0,8)), $el('p',new Date(r.inicio).toLocaleString('es-EC')));if(r.lastError)card.append($el('p','Último intento: '+r.lastError));if(r.status==='draft'){const b=$el('button','Continuar evaluación');b.onclick=()=>{current=r;step=0;show('editor');render()};card.append(b)}parent.append(card)}
 }
-$('refresh').onclick=()=>task(async()=>{
+async function refreshEvents(){
  if(!connected())throw Error('Reautoriza tu sesión en línea.');
  ensureBound();const r=await rpc(vault.config.api,'eventos',{token});ensureAccount(r.usuario);if(r.usuario.m!==vault.owner)throw Error('Cuenta incompatible.');
  if(!Array.isArray(r.eventos)||r.eventos.some(e=>typeof e.id_evento!=='string'||typeof e.nombre_evento!=='string'))throw Error('Catálogo de eventos inválido.');
  // Preserve event labels for existing offline records without treating closed events as open.
  const fresh=r.eventos.map(e=>({...e,abierto:true}));const seen=new Set(fresh.map(e=>e.id_evento));
  vault.events=[...fresh,...vault.events.filter(e=>!seen.has(e.id_evento)&&vault.records.some(x=>x.evento===e.id_evento)).map(e=>({...e,abierto:false}))];
- vault.eventUpdated=new Date().toISOString();await saveVault();showDashboard();say('Eventos actualizados. Los eventos cerrados no admiten nuevas evaluaciones.');
-});
+ vault.eventUpdated=new Date().toISOString();await saveVault();
+}
+async function prepareFieldData(){
+ if(!connected()||!navigator.onLine){showDashboard();say('Sin sesión o conexión. Se conservan los insumos locales.');return;}
+ ensureBound();say('Preparando eventos y territorio…');const issues=[];
+ try{await refreshEvents()}catch(e){issues.push('Eventos: '+e.message)}
+ try{await refreshDpa()}catch(e){issues.push('Territorio: '+(e.message==='ACCION_NO_PERMITIDA'?'El servidor aún no tiene habilitada la descarga automática. Usa el paquete local o consulta al administrador.':e.message))}
+ showDashboard();const ready=!!dpa&&vault.events.some(e=>e.abierto!==false);
+ say((ready?'Listo para trabajar sin conexión.':'Preparación pendiente.')+(issues.length?'\n'+issues.join('\n')+'\nLos datos locales anteriores se conservan.': ''),!ready);
+}
+$('refresh').onclick=()=>task(prepareFieldData);
 $('signout').onclick=()=>task(async()=>{
  try{if(connected()&&vault)await rpc(vault.config.api,'salir',{token})}finally{token='';user=null;sessionExp=0;showDashboard();say('Sesión local cerrada. Los borradores permanecen cifrados.')}
 });
@@ -83,16 +92,39 @@ let lastActivity=Date.now();
 for(const name of ['pointerdown','keydown','input','change'])addEventListener(name,()=>lastActivity=Date.now(),{passive:true});
 setInterval(()=>{if(vault&&!busy&&Date.now()-lastActivity>10*60*1000)task(lockVault)},30000);
 
-$('dpa').onchange=()=>task(async()=>{
- const file=$('dpa').files[0];if(!file)return;
+async function parseDpa(file,gzip){
  if(file.size>40*1024*1024)throw Error('Paquete supera 40 MB.');
  let bytes=file.stream();
- if(file.name.toLowerCase().endsWith('.gz')){if(typeof DecompressionStream!=='function')throw Error('Este navegador requiere el paquete JSON descomprimido.');bytes=bytes.pipeThrough(new DecompressionStream('gzip'))}
- // Bound decompression, even if a compressed file was small.
+ if(gzip){if(typeof DecompressionStream!=='function')throw Error('Este navegador requiere el paquete JSON descomprimido.');bytes=bytes.pipeThrough(new DecompressionStream('gzip'))}
  const reader=bytes.getReader();let total=0,parts=[];for(;;){const r=await reader.read();if(r.done)break;total+=r.value.length;if(total>180*1024*1024){await reader.cancel();throw Error('Paquete territorial demasiado grande.')}parts.push(r.value)}
  const raw=await new Blob(parts).text();parts=[];const data=JSON.parse(raw);
  if(!Array.isArray(data)||!data.length||data.length>15000||!data.every(r=>Array.isArray(r)&&r.length===3&&Array.isArray(r[0])&&r[0].length===4&&r[0].every(Number.isFinite)&&Array.isArray(r[1])&&r[1].length===6&&Array.isArray(r[2])&&r[2].length&&r[2].every(x=>typeof x==='string')))throw Error('Estructura territorial no reconocida.');
- await putDpa(key,data);dpa=data;$('dpa').value='';showDashboard();say('Paquete territorial cifrado en el dispositivo. El servidor verificará la asignación definitiva.');
+ return data;
+}
+async function refreshDpa(){
+ const info=await rpc(vault.config.api,'dpa_info',{token,version:dpa?vault.dpaVersion||'':''});
+ if(info.unchanged===true){if(!dpa||info.version!==vault.dpaVersion)throw Error('Versión territorial local no coincide.');return;}
+ if(!Number.isSafeInteger(info.size)||info.size<1||info.size>40*1024*1024||info.chunkSize!==3*1024*1024||typeof info.version!=='string'||!/^\d+-\d+$/.test(info.version)||!/^[a-f0-9]{64}$/.test(info.sha256))throw Error('Metadatos territoriales inválidos.');
+ const bytes=new Uint8Array(info.size);
+ for(let offset=0;offset<info.size;offset+=info.chunkSize){
+  say('Descargando territorio… '+Math.round(offset/info.size*100)+'%');
+  const r=await rpc(vault.config.api,'dpa_chunk',{token,version:info.version,offset});
+  const n=Math.min(info.chunkSize,info.size-offset);
+  if(r.version!==info.version||r.offset!==offset||r.length!==n||typeof r.data!=='string'||r.data.length!==Math.ceil(n/3)*4)throw Error('Fragmento territorial inválido.');
+  const binary=atob(r.data);if(binary.length!==n)throw Error('Longitud de fragmento incorrecta.');
+  for(let j=0;j<n;j++)bytes[offset+j]=binary.charCodeAt(j);
+ }
+ say('Verificando integridad territorial…');
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+ if(hash!==info.sha256)throw Error('No coincide la huella territorial; no se reemplazó el paquete.');
+ const data=await parseDpa(new Blob([bytes]),true);
+ // Persist first; if a later save fails, future preparation safely revalidates the version.
+ await putDpa(key,data);dpa=data;vault.dpaVersion=info.version;await saveVault();
+}
+$('dpa').onchange=()=>task(async()=>{
+ const file=$('dpa').files[0];if(!file)return;
+ const data=await parseDpa(file,file.name.toLowerCase().endsWith('.gz'));
+ await putDpa(key,data);dpa=data;delete vault.dpaVersion;await saveVault();$('dpa').value='';showDashboard();say('Paquete territorial local cifrado; el servidor verificará la asignación definitiva.');
 });
 $('new').onclick=()=>task(async()=>{
  if(!vault.events.some(e=>e.abierto!==false))throw Error('No hay eventos abiertos descargados.');

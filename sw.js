@@ -1,5 +1,5 @@
 // Solo cachear el shell estático; excluir datos, API, imágenes capturadas y credenciales.
-const CACHE='atc45-mitsngr-dev-002';
+const CACHE='atc45-mitsngr-dev-003';
 const SHELL=['./index.html','./app.css','./app.js','./modelo.js','./instrumento.js','./vault.js','./transport.js','./config.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL))));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('atc45-mitsngr-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));

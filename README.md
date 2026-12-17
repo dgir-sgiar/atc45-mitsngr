@@ -2,7 +2,7 @@
 
 Aplicación móvil para la evaluación rápida de daños en infraestructura por eventos adversos (ATC-45). MIT–SNGR. 17 de diciembre de 2026.
 
-## Estado: candidato privado PWA dev-001
+## Estado: candidato PWA dev-003
 
 Implementación de la interfaz móvil derivada del modelo v023 y de las funciones v026 del servidor ATC-45. Se conserva el instrumento de 78 elementos y 11 secciones, sus dominios, dependencias, cálculos originales, clasificación confirmada por el evaluador y requisitos de evidencias. No constituye aprobación metodológica del MIT: las ponderaciones suman 160% y una referencia histórica del XLSForm es inconsistente; se conserva para equivalencia y se advierte en la interfaz.
 
@@ -16,7 +16,7 @@ Implementación de la interfaz móvil derivada del modelo v023 y de las funcione
 - `tests/`: pruebas de dominio, lógica, DPA sintética, cifrado, transporte y shell.
 
 ### Estado funcional
-La captura offline requiere preparar previamente la cuenta y descargar los eventos. El paquete territorial oficial se importa manualmente desde el archivo JSON/gzip institucional; no se ha implementado aún su descarga automática autenticada. Las coordenadas y la asignación local son preliminares. El backend conserva la validación definitiva.
+La captura offline requiere preparar previamente la cuenta y descargar los eventos. El paquete territorial oficial se descarga por API autenticado cuando el backend v028 está disponible; la importación manual queda como alternativa. Las coordenadas y la asignación local son preliminares. El backend conserva la validación definitiva.
 
 Las evaluaciones se guardan localmente como borrador o pendiente; se genera UUID por evaluación y solicitud, y se conserva el payload para reintentos. La subida real está bloqueada explícitamente con `ENABLE_UPLOAD=false` en este candidato, además de la condición `PWA_RECEPCION` del backend. Usar exclusivamente datos ficticios hasta la validación institucional, no ingresar datos personales reales.
 
@@ -32,8 +32,11 @@ No hay dependencias de npm. El segundo comando debe usarse únicamente en una re
 1. Aprobar mecanismo de transporte externo o backend institucional equivalente; el endpoint de API no debe exponerse sin aprobación y controles de abuso.
 2. Verificar con Google real autenticación, roles, sesión, CORS, expiración y revocación. Verificar en funcionamiento las URL fijadas en la configuración antes de habilitar escritura.
 3. Revisar política institucional sobre almacenamiento local de datos personales, administración de dispositivos, borrado seguro, cuotas y recuperación. El cifrado no sustituye dichos controles.
-4. Verificar paquetes DPA reales en dispositivos de capacidad limitada y configurar descarga autenticada; validar coordenadas y coincidencia con servidor.
+4. Verificar paquetes DPA reales en dispositivos de capacidad limitada y verificar la descarga autenticada; validar coordenadas y coincidencia con servidor.
 5. Ensayar instalación, offline, fotografías y sincronización en Android e iOS; probar idempotencia, respuesta ambigua, cierre de evento y recuperación.
 6. Validación de equivalencia XLSForm, criterios MIT, acceso a PDFs y trazabilidad; autorización antes de recibir registros reales.
 
-Repositorio privado. El portal web institucional sigue independiente. No publicar información sensible, bases, claves, credenciales, fichas ni evidencias.
+Repositorio público por decisión del responsable. El portal web institucional sigue independiente. No publicar información sensible, bases, claves, credenciales, fichas ni evidencias.
+
+### Preparación automática (dev-003)
+Después de una autorización válida y del desbloqueo, se actualizan eventos y, cuando el API ofrece `dpa_info` y `dpa_chunk`, se descarga el paquete territorial autenticado por fragmentos, se compara SHA-256 y se cifra localmente. Se conserva el paquete anterior si falla la descarga. La importación manual permanece como recuperación. Requiere sustituir ApiMovil.gs por v028 y publicar una nueva versión de la implementación del API (sin cambiar su URL); recepción permanece deshabilitada.
