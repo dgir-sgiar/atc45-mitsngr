@@ -1,12 +1,39 @@
 # atc45-mitsngr
-Aplicación móvil para la evaluación rápida de daños en infraestructura por eventos adversos (ATC-45). MIT–SNGR. 17 de diciembre de 2026
 
-## Estado del proyecto
-Desarrollo institucional privado. Hito actual: diagnóstico de conectividad y autenticación; aún no permite registrar evaluaciones ni funciona como PWA instalable.
+Aplicación móvil para la evaluación rápida de daños en infraestructura por eventos adversos (ATC-45). MIT–SNGR. 17 de diciembre de 2026.
 
-- `diagnostico_pwa.html`: verifica conectividad, autorización temporal y eventos activos. No registra evaluaciones.
-- El backend y los datos permanecen en Google Apps Script y Drive DGIR.
-- La implementación web existente no se modifica desde este repositorio.
+## Estado: candidato privado PWA dev-001
 
-## Seguridad y publicación
-No almacenar credenciales, tokens, IDs de almacenamiento, datos personales, fotografías ni fichas en este repositorio. Mantener recepción móvil deshabilitada hasta verificar autorización, revocación, conectividad y sincronización. No publicar ni exponer el API hasta contar con la autorización institucional correspondiente.
+Implementación de la interfaz móvil derivada del modelo v023 y de las funciones v026 del servidor ATC-45. Se conserva el instrumento de 78 elementos y 11 secciones, sus dominios, dependencias, cálculos originales, clasificación confirmada por el evaluador y requisitos de evidencias. No constituye aprobación metodológica del MIT: las ponderaciones suman 160% y una referencia histórica del XLSForm es inconsistente; se conserva para equivalencia y se advierte en la interfaz.
+
+### Componentes
+- `index.html`, `app.css`, `app.js`: aplicación móvil y revisión de evaluación.
+- `modelo.js`, `instrumento.js`: esquema y lógica extraídos del código fuente migrado; no incluyen IDs de Drive ni credenciales.
+- `vault.js`: IndexedDB, PBKDF2 y AES-GCM; datos y paquete territorial cifrados con contraseña local, clave y sesión en memoria. Bloqueo por inactividad. No existe recuperación automática de contraseña.
+- `transport.js`: intercambio de sesión temporal, consulta de eventos y protocolo servidor v026.
+- `manifest.webmanifest`, `sw.js`, iconos: shell instalable en navegador compatible. El service worker no cachea respuestas del servidor.
+- `diagnostico_pwa.html`: diagnóstico de comunicación anterior, independiente.
+- `tests/`: pruebas de dominio, lógica, DPA sintética, cifrado, transporte y shell.
+
+### Estado funcional
+La captura offline requiere preparar previamente la cuenta y descargar los eventos. El paquete territorial oficial se importa manualmente desde el archivo JSON/gzip institucional; no se ha implementado aún su descarga automática autenticada. Las coordenadas y la asignación local son preliminares. El backend conserva la validación definitiva.
+
+Las evaluaciones se guardan localmente como borrador o pendiente; se genera UUID por evaluación y solicitud, y se conserva el payload para reintentos. La subida real está bloqueada explícitamente con `ENABLE_UPLOAD=false` en este candidato, además de la condición `PWA_RECEPCION` del backend. Usar exclusivamente datos ficticios hasta la validación institucional, no ingresar datos personales reales.
+
+### Ejecución
+Servir el directorio mediante un servidor estático HTTPS autorizado (localhost para pruebas técnicas). Abrir `index.html`. En un entorno local con Node.js:
+```sh
+npm test
+python -m http.server 8000
+```
+No hay dependencias de npm. El segundo comando debe usarse únicamente en una red de desarrollo aislada o localhost (preferir `--bind 127.0.0.1`). Para la autenticación real se deben configurar las URL /exec institucionales verificadas de acceso y transporte; nunca incluirlas ni incluir tokens en el repositorio.
+
+### Criterios pendientes de aceptación
+1. Aprobar mecanismo de transporte externo o backend institucional equivalente; el endpoint de API no debe exponerse sin aprobación y controles de abuso.
+2. Verificar con Google real autenticación, roles, sesión, CORS, expiración y revocación. Fijar las URL autorizadas en una configuración de despliegue antes de habilitar escritura.
+3. Revisar política institucional sobre almacenamiento local de datos personales, administración de dispositivos, borrado seguro, cuotas y recuperación. El cifrado no sustituye dichos controles.
+4. Verificar paquetes DPA reales en dispositivos de capacidad limitada y configurar descarga autenticada; validar coordenadas y coincidencia con servidor.
+5. Ensayar instalación, offline, fotografías y sincronización en Android e iOS; probar idempotencia, respuesta ambigua, cierre de evento y recuperación.
+6. Validación de equivalencia XLSForm, criterios MIT, acceso a PDFs y trazabilidad; autorización antes de recibir registros reales.
+
+Repositorio privado. El portal web institucional sigue independiente. No publicar información sensible, bases, claves, credenciales, fichas ni evidencias.

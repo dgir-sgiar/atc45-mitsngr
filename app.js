@@ -1,0 +1,189 @@
+import {MODELO as M} from './modelo.js';
+import {visible_,verificar_,calcular_,semaforo_,etiqueta_,punto_} from './instrumento.js';
+import {get,createVault,unlockVault,persist,putDpa,getDpa} from './vault.js';
+import {endpoint,preparar,rpc,PROTOCOLO} from './transport.js';
+
+// Release gate: only enable after institutional transport/security acceptance.
+// While false, no evaluation payload can leave the device.
+const ENABLE_UPLOAD=false;
+const $=id=>document.getElementById(id), $el=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e};
+let token='',prueba='',user=null,key=null,vault=null,dpa=null,current=null,step=0,busy=false,sessionExp=0,persistQueue=Promise.resolve();
+function say(message,error=false){$('status').textContent=message;$('status').classList.toggle('error',error)}
+function show(view){for(const id of ['access','dashboard','editor'])$(id).hidden=id!==view;window.scrollTo({top:0,behavior:'instant'})}
+function connected(){return !!token&&Date.now()<sessionExp}
+function network(){const el=$('network');el.textContent=navigator.onLine?'Red disponible':'Sin conexión · Captura local';}
+addEventListener('online',network);addEventListener('offline',network);network();
+function enableControls(){for(const b of document.querySelectorAll('button'))b.disabled=busy; $('back').disabled=busy||step===0}
+async function task(fn){if(busy)return;busy=true;enableControls();try{await fn()}catch(e){say(e?.message||'No se completó la operación.',true)}finally{busy=false;enableControls()}}
+function config(){return {api:endpoint($('api').value).href,login:endpoint($('login').value).href}}
+function ensureAccount(u){if(!u||typeof u.m!=='string'||!u.m.toLowerCase().endsWith('@gestionderiesgos.gob.ec')||!['EVALUADOR','ADMIN'].includes(u.rol))throw Error('Cuenta institucional no autorizada.');}
+function ensureBound(){if(vault&&(!user||vault.owner!==user.m))throw Error('El dispositivo pertenece a otra cuenta. No se pueden enviar sus registros.')}
+function saveVault(){
+ if(!key||!vault)return Promise.reject(Error('Almacenamiento bloqueado.'));
+ const k=key,snapshot=structuredClone(vault);
+ const pending=persistQueue.catch(()=>{}).then(()=>persist(k,snapshot));persistQueue=pending;return pending;
+}
+$('prepare').onclick=()=>task(async()=>{
+ const c=config();if(vault&&(c.api!==vault.config.api||c.login!==vault.config.login))throw Error('Las URL no coinciden con la configuración de este dispositivo.');
+ const r=await preparar(c.login);prueba=r.prueba;$('openLogin').href=r.url;$('openLogin').hidden=false;say('Abre el acceso institucional, copia el código temporal y vuelve sin recargar.');
+});
+$('exchange').onclick=()=>task(async()=>{
+ if(!prueba)throw Error('Primero prepara la autorización.');
+ const c=config(),codigo=$('code').value.trim().toLowerCase();if(!/^[a-f0-9]{64}$/.test(codigo))throw Error('Código temporal inválido.');
+ if(vault&&(c.api!==vault.config.api||c.login!==vault.config.login))throw Error('URL distinta de la configuración local.');
+ const r=await rpc(c.api,'canjear',{codigo,prueba});ensureAccount(r.usuario);if(vault&&vault.owner!==r.usuario.m)throw Error('No se permite vincular otra cuenta a este almacenamiento.');
+ if(typeof r.token!=='string'||!/^[a-f0-9]{64}$/.test(r.token)||!Number.isFinite(r.exp)||r.exp<=Date.now())throw Error('Sesión inválida.');
+ user=r.usuario;token=r.token;sessionExp=r.exp;prueba='';$('code').value='';$('openLogin').hidden=true;
+ say('Cuenta autorizada. Prepara o desbloquea el almacenamiento local.');
+ if(vault){showDashboard();say('Sesión institucional renovada.');}
+});
+$('createVault').onclick=()=>task(async()=>{
+ if(!connected())throw Error('Primero autoriza tu cuenta institucional en línea.');
+ ensureAccount(user);const c=config();vault={owner:user.m,config:c,events:[],records:[],eventUpdated:null};
+ try{key=await createVault($('pass').value,vault)}catch(e){vault=null;throw e}finally{$('pass').value=''}
+ showDashboard();say('Almacenamiento local cifrado preparado. Actualiza los eventos antes de salir a campo.');
+});
+$('unlock').onclick=()=>task(async()=>{
+ const result=await unlockVault($('pass').value);$('pass').value='';
+ if(user&&result.value.owner!==user.m)throw Error('La cuenta no coincide con el dispositivo.');
+ key=result.key;vault=result.value;dpa=await getDpa(key);$('api').value=vault.config.api;$('login').value=vault.config.login;
+ showDashboard();say(connected()?'Almacenamiento desbloqueado.':'Modo sin sesión de servidor: captura local disponible; para sincronizar se requiere reautorizar.');
+});
+function showDashboard(){
+ show('dashboard');$('who').textContent='Dispositivo: '+vault.owner+' · '+(connected()?'Sesión activa':'Sin sesión de servidor');
+ $('eventCount').textContent=vault.events.length+' eventos descargados'+(vault.eventUpdated?' · '+new Date(vault.eventUpdated).toLocaleString('es-EC'):'');
+ $('dpaStatus').textContent=dpa?dpa.length+' componentes territoriales cargados (asignación preliminar).':'No hay paquete territorial; importe el insumo oficial antes de finalizar una evaluación.';
+ $('new').disabled=busy||!vault.events.length;
+ const parent=$('records');parent.replaceChildren();
+ if(!connected()){const b=$el('button','Reautorizar sesión');b.className='secondary';b.onclick=()=>{show('access');say('Autoriza la cuenta vinculada. No es necesario recrear el almacenamiento.')};parent.append(b)}
+ if(!vault.records.length)parent.append($el('p','No hay evaluaciones locales.'));
+ for(const r of vault.records){const card=$el('div');card.className='record';const event=vault.events.find(x=>x.id_evento===r.evento);card.append($el('strong',event?.nombre_evento||'Evento guardado'),$el('p',({draft:'Borrador local',pending:'Pendiente de sincronización',sent:'Recibida por el servidor'})[r.status]||r.status),$el('p',r.receipt?.codigo||'ID local: '+r.id.slice(0,8)), $el('p',new Date(r.inicio).toLocaleString('es-EC')));if(r.lastError)card.append($el('p','Último intento: '+r.lastError));if(r.status==='draft'){const b=$el('button','Continuar evaluación');b.onclick=()=>{current=r;step=0;show('editor');render()};card.append(b)}parent.append(card)}
+}
+$('refresh').onclick=()=>task(async()=>{
+ if(!connected())throw Error('Reautoriza tu sesión en línea.');
+ ensureBound();const r=await rpc(vault.config.api,'eventos',{token});ensureAccount(r.usuario);if(r.usuario.m!==vault.owner)throw Error('Cuenta incompatible.');
+ if(!Array.isArray(r.eventos)||r.eventos.some(e=>typeof e.id_evento!=='string'||typeof e.nombre_evento!=='string'))throw Error('Catálogo de eventos inválido.');
+ // Preserve event labels for existing offline records without treating closed events as open.
+ const fresh=r.eventos.map(e=>({...e,abierto:true}));const seen=new Set(fresh.map(e=>e.id_evento));
+ vault.events=[...fresh,...vault.events.filter(e=>!seen.has(e.id_evento)&&vault.records.some(x=>x.evento===e.id_evento)).map(e=>({...e,abierto:false}))];
+ vault.eventUpdated=new Date().toISOString();await saveVault();showDashboard();say('Eventos actualizados. Los eventos cerrados no admiten nuevas evaluaciones.');
+});
+$('signout').onclick=()=>task(async()=>{
+ try{if(connected()&&vault)await rpc(vault.config.api,'salir',{token})}finally{token='';user=null;sessionExp=0;showDashboard();say('Sesión local cerrada. Los borradores permanecen cifrados.')}
+});
+async function lockVault(){
+ await saveVault();key=null;vault=null;dpa=null;current=null;token='';user=null;sessionExp=0;prueba='';
+ $('fields').replaceChildren();$('records').replaceChildren();$('event').replaceChildren();$('who').textContent='';$('started').textContent='';$('pass').value='';$('code').value='';$('openLogin').hidden=true;show('access');say('Almacenamiento bloqueado.');
+}
+$('lock').onclick=()=>task(lockVault);
+let lastActivity=Date.now();
+for(const name of ['pointerdown','keydown','input','change'])addEventListener(name,()=>lastActivity=Date.now(),{passive:true});
+setInterval(()=>{if(vault&&!busy&&Date.now()-lastActivity>10*60*1000)task(lockVault)},30000);
+
+$('dpa').onchange=()=>task(async()=>{
+ const file=$('dpa').files[0];if(!file)return;
+ if(file.size>40*1024*1024)throw Error('Paquete supera 40 MB.');
+ let bytes=file.stream();
+ if(file.name.toLowerCase().endsWith('.gz')){if(typeof DecompressionStream!=='function')throw Error('Este navegador requiere el paquete JSON descomprimido.');bytes=bytes.pipeThrough(new DecompressionStream('gzip'))}
+ // Bound decompression, even if a compressed file was small.
+ const reader=bytes.getReader();let total=0,parts=[];for(;;){const r=await reader.read();if(r.done)break;total+=r.value.length;if(total>180*1024*1024){await reader.cancel();throw Error('Paquete territorial demasiado grande.')}parts.push(r.value)}
+ const raw=await new Blob(parts).text();parts=[];const data=JSON.parse(raw);
+ if(!Array.isArray(data)||!data.length||data.length>15000||!data.every(r=>Array.isArray(r)&&r.length===3&&Array.isArray(r[0])&&r[0].length===4&&r[0].every(Number.isFinite)&&Array.isArray(r[1])&&r[1].length===6&&Array.isArray(r[2])&&r[2].length&&r[2].every(x=>typeof x==='string')))throw Error('Estructura territorial no reconocida.');
+ await putDpa(key,data);dpa=data;$('dpa').value='';showDashboard();say('Paquete territorial cifrado en el dispositivo. El servidor verificará la asignación definitiva.');
+});
+$('new').onclick=()=>task(async()=>{
+ if(!vault.events.some(e=>e.abierto!==false))throw Error('No hay eventos abiertos descargados.');
+ if(!dpa)throw Error('Importa el paquete territorial oficial antes de iniciar.');
+ const inicio=new Date().toISOString();current={id:crypto.randomUUID(),req:null,inicio,fechaInspeccion:inicio,evento:'',a:{},geo:null,fotos:[],clasConfirmada:false,status:'draft',v:''};vault.records.push(current);step=0;await saveVault();show('editor');render();say('Evaluación local iniciada.');
+});
+function update(n,v){
+ current.a[n]=v;
+ if(n==='clas_eva'||M.f.some(q=>q.n===n&&q.list==='list_califi'))current.clasConfirmada=false;
+ // Remove now-invisible answers and dependents, exactly in instrument order.
+ for(const q of M.f)if(!visible_(q,current.a))delete current.a[q.n];
+}
+function field(q){
+ const box=$el('div');box.className='field';
+ if(q.type==='note'){box.append($el('p',q.label));return box}
+ if(q.type==='geopoint'){box.append(geoControl());return box}
+ if(q.type==='image'){box.append(photoControl());return box}
+ const title=$el('label',q.label+(q.req?' *':''));title.htmlFor='f'+q.i;box.append(title);
+ let el;
+ if(q.type==='select_one'){el=$el('select');const opt=$el('option','Seleccione');opt.value='';el.append(opt);for(const [k,v] of Object.entries(M.opts[q.list]||{})){const o=$el('option',v);o.value=k;el.append(o)}el.value=current.a[q.n]||'';el.onchange=()=>{update(q.n,el.value);render()}}
+ else if(q.type==='select_multiple'){el=$el('div');el.className='choices';el.setAttribute('role','group');el.setAttribute('aria-label',q.label);for(const [k,v] of Object.entries(M.opts[q.list]||{})){const l=$el('label'),i=$el('input');i.type='checkbox';i.value=k;i.checked=(current.a[q.n]||[]).includes(k);i.onchange=()=>{const values=[...el.querySelectorAll('input:checked')].map(x=>x.value);update(q.n,values);render()};l.append(i,$el('span',v));el.append(l)}}
+ else {el=$el('input');el.type='text';if(q.type==='integer'||q.rx.includes('[0-9]'))el.inputMode='numeric';el.value=current.a[q.n]||'';if(q.len)el.maxLength=q.len;el.oninput=()=>update(q.n,el.value)}
+ el.id='f'+q.i;box.append(el);if(q.hint)box.append($el('small',q.hint));return box;
+}
+function territory(p){
+ if(!dpa)throw Error('Falta el paquete territorial.');
+ const r=punto_(dpa,p.x,p.y,p.metodo==='GPS'?p.prec:0);if(p.metodo==='MANUAL')r.estado_dpa='REVISAR';
+ return [r.dpa_despro,r.dpa_descan,r.dpa_despar,r.estado_dpa].join(' / ');
+}
+function geoControl(){
+ const box=$el('div'),label=$el('strong','Ubicación WGS 84');box.append(label);
+ const info=$el('p',current.geo?current.geo.x+', '+current.geo.y+' · '+(current.geo.ubicacionLocal||''):'Sin ubicación');box.append(info);
+ const gps=$el('button','Capturar GPS (<15 m)');gps.onclick=()=>task(async()=>{
+  if(!navigator.geolocation)throw Error('GPS no disponible en este dispositivo.');
+  const p=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,()=>reject(Error('No se obtuvo ubicación. Verifica los permisos del dispositivo.')),{enableHighAccuracy:true,timeout:20000,maximumAge:0}));
+  const {longitude:x,latitude:y,accuracy:prec,altitude:z}=p.coords;if(!Number.isFinite(prec)||prec<0||prec>=15)throw Error('Precisión GPS '+Math.round(prec)+' m. Intenta nuevamente hasta obtener menos de 15 m.');
+  const g={x,y,prec,metodo:'GPS'};if(Number.isFinite(z))g.z=z;g.ubicacionLocal=territory(g);current.geo=g;render();say('Ubicación capturada.');
+ });box.append(gps);
+ const longitude=$el('input'),latitude=$el('input');longitude.type=latitude.type='text';longitude.inputMode=latitude.inputMode='decimal';longitude.placeholder='Longitud (ej. -79.9)';latitude.placeholder='Latitud (ej. -2.1)';longitude.setAttribute('aria-label','Longitud manual');latitude.setAttribute('aria-label','Latitud manual');longitude.value=current.geo?.x??'';latitude.value=current.geo?.y??'';
+ const manual=$el('button','Confirmar coordenadas manuales (requiere revisión)');manual.className='secondary';manual.onclick=()=>task(async()=>{if(!longitude.value.trim()||!latitude.value.trim())throw Error('Ingrese ambas coordenadas.');const g={x:Number(longitude.value),y:Number(latitude.value),metodo:'MANUAL'};g.ubicacionLocal=territory(g);current.geo=g;render();say('Ubicación manual confirmada; requiere revisión territorial.')});box.append(longitude,latitude,manual);return box;
+}
+function photoControl(){
+ const box=$el('div');box.append($el('strong','Evidencias: una o dos fotografías JPEG/PNG, hasta 5 MB cada una.'));
+ for(const [i,p] of current.fotos.entries()){const image=$el('img');image.className='photo';image.alt='Fotografía '+(i+1);image.src='data:'+p.mime+';base64,'+p.data;const remove=$el('button','Quitar fotografía '+(i+1));remove.className='secondary';remove.onclick=()=>{current.fotos.splice(i,1);render()};box.append(image,remove)}
+ if(current.fotos.length<2){const f=$el('input');f.type='file';f.accept='image/jpeg,image/png';f.setAttribute('capture','environment');f.multiple=true;f.onchange=()=>task(async()=>{const list=[...f.files];if(current.fotos.length+list.length>2)throw Error('Máximo dos fotografías.');const staged=[];for(const file of list){if(file.size>5000000||!['image/jpeg','image/png'].includes(file.type))throw Error('Use una fotografía JPEG o PNG de máximo 5 MB.');const arr=new Uint8Array(await file.arrayBuffer());const jpg=arr.length>=4&&arr[0]===255&&arr[1]===216&&arr[2]===255&&arr.at(-2)===255&&arr.at(-1)===217,png=arr.length>=8&&arr.slice(0,8).join(',')==='137,80,78,71,13,10,26,10';if(file.type==='image/jpeg'&&!jpg||file.type==='image/png'&&!png)throw Error('Contenido de imagen inválido.');const data=await new Promise((res,rej)=>{const reader=new FileReader();reader.onload=()=>res(String(reader.result).split(',')[1]);reader.onerror=()=>rej(reader.error);reader.readAsDataURL(file)});staged.push({data,mime:file.type,nombre:file.name})}current.fotos.push(...staged);render();say('Fotografías preparadas; guarda el borrador para conservarlas.')});box.append(f)}
+ return box;
+}
+function render(){
+ $('sectionTitle').textContent=step===M.sections.length?'Revisión y confirmación':M.sections[step];
+ $('stepNumber').textContent=(step+1)+' / '+(M.sections.length+1);$('progress').max=M.sections.length+1;$('progress').value=step+1;
+ $('started').textContent='Fecha y hora de inspección: '+new Date(current.fechaInspeccion).toLocaleString('es-EC')+' · Hora del dispositivo';
+ const event=$('event');event.replaceChildren();const empty=$el('option','Seleccionar evento');empty.value='';event.append(empty);
+ for(const e of vault.events){if(e.abierto===false&&e.id_evento!==current.evento)continue;const o=$el('option',e.nombre_evento+(e.abierto===false?' (cerrado)':''));o.value=e.id_evento;event.append(o)}event.value=current.evento;event.onchange=()=>{current.evento=event.value};
+ const panel=$('fields');panel.replaceChildren();
+ if(step===M.sections.length){
+  const result=verificar_(M,current.a),calc=calcular_(M,{...result.a});const sem=semaforo_(calc);
+  panel.append($el('p','Resultado numérico heredado: '+sem.total+'. Ponderaciones originales suman 160%; no sustituye la clasificación confirmada por el evaluador.'));const dl=$el('dl');dl.className='summary';
+  for(const q of M.f)if(visible_(q,result.a)&&!['note','image','geopoint'].includes(q.type)){dl.append($el('dt',q.label),$el('dd',etiqueta_(q,result.a[q.n],M)||'—'))}
+  panel.append(dl,$el('p','Ubicación: '+(current.geo?.ubicacionLocal||'pendiente')),$el('p','Fotografías: '+current.fotos.length));
+  const confirm=$el('label'),check=$el('input');check.type='checkbox';check.id='confirmFinal';confirm.append(check,$el('span',' Confirmo la revisión de los datos y la clasificación.'));panel.append(confirm);
+ }else {
+  for(const q of M.f.filter(q=>q.section===step&&visible_(q,current.a)))panel.append(field(q));
+  if(M.sections[step]==='Clasificación'){const calc=semaforo_(calcular_(M,{...verificar_(M,current.a,true).a}));panel.append($el('p','Puntaje heredado: '+calc.total+' · Respuestas de daño pendientes: '+calc.faltan+'. No equivale a una decisión de habitabilidad validada.'));const l=$el('label'),c=$el('input');c.type='checkbox';c.checked=current.clasConfirmada;c.onchange=()=>current.clasConfirmada=c.checked&&Object.hasOwn(M.opts.list_clas_eva,current.a.clas_eva||'');l.append(c,$el('span',' Confirmo expresamente la clasificación seleccionada.'));panel.append(l)}
+ }
+ $('back').disabled=step===0;$('next').textContent=step===M.sections.length?'Guardar como pendiente':'Siguiente';
+}
+function validateFinal(){
+ if(!vault.events.some(e=>e.id_evento===current.evento&&e.abierto!==false))throw Error('Seleccione un evento abierto descargado.');
+ const {a,errors}=verificar_(M,current.a);if(errors.length){step=errors[0].s;render();throw Error(errors[0].msg)}
+ if(!current.geo)throw Error('Falta la ubicación.');territory(current.geo);
+ if(current.fotos.length<1||current.fotos.length>2)throw Error('Adjunte una o dos fotografías.');
+ if(!current.clasConfirmada||!Object.hasOwn(M.opts.list_clas_eva,a.clas_eva||''))throw Error('Confirma la clasificación en su sección.');
+ if(!$('confirmFinal')?.checked)throw Error('Confirma la revisión final.');
+ return a;
+}
+$('back').onclick=()=>task(async()=>{await saveVault();if(step>0)step--;render()});
+$('next').onclick=()=>task(async()=>{
+ if(!current.evento)throw Error('Selecciona un evento.');
+ if(step<M.sections.length){const result=verificar_(M,current.a);const err=result.errors.find(e=>e.s===step);if(err)throw Error(err.msg);await saveVault();step++;render();window.scrollTo({top:0,behavior:'instant'});return}
+ const a=validateFinal(),geo={...current.geo};delete geo.ubicacionLocal;
+ // Freeze the exact payload for retries. Server idempotency depends on identical content and req.
+ current.req=crypto.randomUUID();current.payload={id:current.id,req:current.req,v:current.v,inicio:current.inicio,fechaInspeccion:current.fechaInspeccion,evento:current.evento,a,geo,fotos:structuredClone(current.fotos),borrador:false,acepto:true,clasConfirmada:true};
+ current.status='pending';try{await saveVault()}catch(e){current.status='draft';delete current.payload;current.req=null;throw e}
+ current=null;showDashboard();say('Evaluación guardada y pendiente. No se ha enviado al servidor.');
+});
+$('save').onclick=()=>task(async()=>{await saveVault();current=null;showDashboard();say('Borrador cifrado guardado.')});
+$('sync').onclick=()=>task(async()=>{
+ if(!ENABLE_UPLOAD)throw Error('Recepción deshabilitada en esta versión de desarrollo. Los registros continúan cifrados y pendientes.');
+ if(!connected()||!navigator.onLine)throw Error('Se requiere conexión y sesión institucional activa.');ensureBound();
+ const ping=await rpc(vault.config.api,'ping');if(ping.protocolo!==PROTOCOLO||ping.recepcion!==true)throw Error('El servidor no admite recepción.');
+ for(const item of vault.records.filter(r=>r.status==='pending')){
+  try{const result=await rpc(vault.config.api,'guardar',{token,registro:item.payload});if(result.id!==item.id||result.estado!=='RECIBIDO'||!result.codigo)throw Error('Respuesta de recepción no reconocida.');item.receipt=result;item.status='sent';delete item.lastError;await saveVault()}
+  catch(e){item.lastError=e.message;await saveVault();break}
+ }showDashboard();say('Sincronización finalizada. Revisa el estado de cada registro.');
+});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>say('El navegador no pudo habilitar el uso offline.',true));
+(async()=>{try{$('createVault').hidden=!!(await get('salt'));}catch(e){say('No se pudo abrir el almacenamiento local. '+e.message,true)}})();
