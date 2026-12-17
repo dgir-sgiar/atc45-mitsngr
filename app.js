@@ -1,4 +1,5 @@
 import {MODELO as M} from './modelo.js';
+import {ENDPOINTS} from './config.js';
 import {visible_,verificar_,calcular_,semaforo_,etiqueta_,punto_} from './instrumento.js';
 import {get,createVault,unlockVault,persist,putDpa,getDpa} from './vault.js';
 import {endpoint,preparar,rpc,PROTOCOLO} from './transport.js';
@@ -15,7 +16,8 @@ function network(){const el=$('network');el.textContent=navigator.onLine?'Red di
 addEventListener('online',network);addEventListener('offline',network);network();
 function enableControls(){for(const b of document.querySelectorAll('button'))b.disabled=busy; $('back').disabled=busy||step===0}
 async function task(fn){if(busy)return;busy=true;enableControls();try{await fn()}catch(e){say(e?.message||'No se completó la operación.',true)}finally{busy=false;enableControls()}}
-function config(){return {api:endpoint($('api').value).href,login:endpoint($('login').value).href}}
+function config(){return {api:endpoint(ENDPOINTS.api).href,login:endpoint(ENDPOINTS.login).href}}
+$('api').value=ENDPOINTS.api;$('login').value=ENDPOINTS.login;
 function ensureAccount(u){if(!u||typeof u.m!=='string'||!u.m.toLowerCase().endsWith('@gestionderiesgos.gob.ec')||!['EVALUADOR','ADMIN'].includes(u.rol))throw Error('Cuenta institucional no autorizada.');}
 function ensureBound(){if(vault&&(!user||vault.owner!==user.m))throw Error('El dispositivo pertenece a otra cuenta. No se pueden enviar sus registros.')}
 function saveVault(){
@@ -46,7 +48,8 @@ $('createVault').onclick=()=>task(async()=>{
 $('unlock').onclick=()=>task(async()=>{
  const result=await unlockVault($('pass').value);$('pass').value='';
  if(user&&result.value.owner!==user.m)throw Error('La cuenta no coincide con el dispositivo.');
- key=result.key;vault=result.value;dpa=await getDpa(key);$('api').value=vault.config.api;$('login').value=vault.config.login;
+ const fixed=config();if(result.value.config.api!==fixed.api||result.value.config.login!==fixed.login)throw Error('El almacenamiento fue configurado con otras URL; consulte al administrador antes de migrarlo.');
+ key=result.key;vault=result.value;dpa=await getDpa(key);
  showDashboard();say(connected()?'Almacenamiento desbloqueado.':'Modo sin sesión de servidor: captura local disponible; para sincronizar se requiere reautorizar.');
 });
 function showDashboard(){

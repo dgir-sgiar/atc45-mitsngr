@@ -26,11 +26,11 @@ Servir el directorio mediante un servidor estático HTTPS autorizado (localhost 
 npm test
 python -m http.server 8000
 ```
-No hay dependencias de npm. El segundo comando debe usarse únicamente en una red de desarrollo aislada o localhost (preferir `--bind 127.0.0.1`). Para la autenticación real se deben configurar las URL /exec institucionales verificadas de acceso y transporte; nunca incluirlas ni incluir tokens en el repositorio.
+No hay dependencias de npm. El segundo comando debe usarse únicamente en una red de desarrollo aislada o localhost (preferir `--bind 127.0.0.1`). Las URL /exec entregadas por el responsable para el acceso y transporte institucional están fijadas en `config.js`. Son destinos del frontend, no secretos. La conectividad y la autenticación real todavía se deben verificar; no incluir tokens ni credenciales en el repositorio.
 
 ### Criterios pendientes de aceptación
 1. Aprobar mecanismo de transporte externo o backend institucional equivalente; el endpoint de API no debe exponerse sin aprobación y controles de abuso.
-2. Verificar con Google real autenticación, roles, sesión, CORS, expiración y revocación. Fijar las URL autorizadas en una configuración de despliegue antes de habilitar escritura.
+2. Verificar con Google real autenticación, roles, sesión, CORS, expiración y revocación. Verificar en funcionamiento las URL fijadas en la configuración antes de habilitar escritura.
 3. Revisar política institucional sobre almacenamiento local de datos personales, administración de dispositivos, borrado seguro, cuotas y recuperación. El cifrado no sustituye dichos controles.
 4. Verificar paquetes DPA reales en dispositivos de capacidad limitada y configurar descarga autenticada; validar coordenadas y coincidencia con servidor.
 5. Ensayar instalación, offline, fotografías y sincronización en Android e iOS; probar idempotencia, respuesta ambigua, cierre de evento y recuperación.
