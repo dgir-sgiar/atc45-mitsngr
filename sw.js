@@ -1,6 +1,6 @@
 // Solo cachear el shell estático; excluir datos, API, imágenes capturadas y credenciales.
-const CACHE='atc45-mitsngr-dev-004';
-const SHELL=['./index.html','./app.css','./app.js','./modelo.js','./instrumento.js','./vault.js','./transport.js','./config.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
+const CACHE='atc45-mitsngr-dev-005';
+const SHELL=['./index.html','./app-v005.css','./app-v005.js','./app.css','./app.js','./modelo.js','./instrumento.js','./vault.js','./transport.js','./config.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL))));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('atc45-mitsngr-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{
@@ -11,4 +11,4 @@ self.addEventListener('fetch',e=>{
  if(allowed)e.respondWith(caches.match(e.request,{ignoreSearch:true}).then(r=>r||fetch(e.request)));
 });
 
-self.addEventListener('message',e=>{if(e.data?.type==='ATC45_SKIP_WAITING')self.skipWaiting()});
+self.addEventListener('message',e=>{if(e.data?.type==='ATC45_SKIP_WAITING')self.skipWaiting();if(e.data?.type==='ATC45_BUILD'&&e.ports?.[0])e.ports[0].postMessage({build:5})});

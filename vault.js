@@ -1,4 +1,4 @@
-// Cifrado local con contraseña independiente de Google. Nunca se persiste la clave ni el token.
+// Cifrado local con contraseña independiente de Google. Nunca se persiste la clave. Un token temporal puede guardarse solo dentro del contenido cifrado, con su vencimiento.
 const te=new TextEncoder(),td=new TextDecoder();
 let db;
 export async function openDb(){

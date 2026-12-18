@@ -1,29 +1,43 @@
 <!doctype html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#153653"><meta name="referrer" content="no-referrer"><title>ATC-45 MIT–SNGR</title><link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon-192.png"><link rel="stylesheet" href="./app.css"><script type="module" src="./app.js"></script></head>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#153653"><meta name="referrer" content="no-referrer"><title>ATC-45 MIT–SNGR</title><link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon-192.png"><link rel="stylesheet" href="./app-v005.css"><script type="module" src="./app-v005.js"></script></head>
 <body>
 <header><div class="brand">ATC-45 <span>MIT–SNGR</span></div><p>Evaluación rápida de daños en infraestructura</p><div id="network" role="status"></div></header>
 <main>
 <p class="notice">Versión de desarrollo · Solo datos ficticios hasta la aprobación institucional.</p>
 <div id="status" role="status" aria-live="polite"></div>
-<section id="access">
-<h2>Acceso institucional</h2>
-<details class="technical"><summary>Configuración técnica (solo consulta)</summary><label>URL de acceso institucional /exec<input id="login" type="url" readonly autocomplete="off" placeholder="https://script.google.com/…/exec"></label>
-<label>URL del API /exec<input id="api" type="url" readonly autocomplete="off" placeholder="https://script.google.com/…/exec"></label></details>
-<button id="prepare">Iniciar sesión institucional</button><a id="openLogin" rel="noopener noreferrer" target="_blank" hidden>Abrir acceso de Google</a>
-<label>Código temporal<textarea id="code" rows="2" autocomplete="off" spellcheck="false"></textarea></label>
-<button id="exchange">Autorizar dispositivo</button>
-<h3>Almacenamiento local cifrado</h3><p>Utiliza una contraseña de al menos 12 caracteres. No es la contraseña de Google. Si la pierdes, no podrás recuperar los borradores de este dispositivo.</p>
-<label>Contraseña local<input id="pass" type="password" autocomplete="off" minlength="12"></label>
-<div class="actions"><button id="createVault">Preparar almacenamiento</button><button id="unlock" class="secondary">Desbloquear sin conexión</button></div>
+<section id="access" class="welcome" aria-label="Acceso a la aplicación">
+<div class="welcome-mark" aria-hidden="true"><img src="./icon-192.png" alt="" width="64" height="64"></div>
+<div id="welcomePhase" hidden>
+<p class="eyebrow">Acceso de evaluadores</p><h2 id="accessTitle">Bienvenido a ATC-45</h2>
+<p class="intro">Evalúa daños en territorio, incluso cuando no tengas señal.</p>
+<button id="prepare">Continuar con Google</button><p class="muted" id="authHint">Utiliza tu cuenta institucional autorizada.</p>
+<p id="installHelp" class="muted" hidden></p><button id="install" class="secondary" hidden>Instalar aplicación</button>
+</div>
+<div id="authPhase" hidden>
+<p class="eyebrow">Acceso institucional</p><h2>Verifica tu cuenta</h2><p id="authInstructions">Completa el acceso en Google y regresa a esta aplicación.</p>
+<a id="openLogin" rel="noopener noreferrer" target="_blank" hidden>Abrir acceso institucional</a>
+<details id="codeFallback"><summary>¿No regresó automáticamente?</summary><p class="muted">Copia el código de autorización de la página institucional y pégalo aquí.</p><label for="code">Código de autorización</label><textarea id="code" rows="2" autocomplete="off" spellcheck="false"></textarea><button id="exchange">Continuar</button></details>
+<button id="cancelAuth" class="secondary">Volver</button>
+</div>
+<div id="localPhase" hidden>
+<p class="eyebrow" id="localEyebrow">Preparación inicial</p><h2 id="localTitle">Protege tus evaluaciones</h2><p id="localIntro" class="intro"></p>
+<label for="pass" id="passLabel">Contraseña del dispositivo</label><input id="pass" type="password" autocomplete="off" minlength="12" aria-describedby="passHint"><label class="pass-toggle"><input type="checkbox" id="showPass"> Mostrar contraseña</label><p id="passHint" class="muted"></p>
+<button id="createVault" hidden>Preparar aplicación</button><button id="unlock" hidden>Ingresar</button>
+</div>
+<div id="returnPhase" hidden><h2 id="returnTitle">Regresando a ATC-45…</h2><p id="returnInfo">Conserva abierta la aplicación desde la que iniciaste el acceso.</p><div id="returnFallback" hidden><label for="returnCode">Código de autorización</label><textarea id="returnCode" rows="2" readonly></textarea><button id="copyReturn" class="secondary">Copiar código</button></div><p class="muted">Puedes cerrar esta pestaña y volver a la aplicación.</p></div>
+<div id="preparingPhase" hidden><h2>Preparando tu dispositivo</h2><p>Descargaremos los eventos y límites territoriales automáticamente.</p><progress id="prepareProgress" aria-label="Preparación del dispositivo"></progress></div>
+<!-- Configuración suministrada únicamente por config.js; no editable por usuario. -->
+<input id="login" type="hidden"><input id="api" type="hidden">
 </section>
 <section id="dashboard" hidden>
-<div class="heading"><h2>Evaluaciones</h2><button id="lock" class="secondary">Bloquear</button></div>
-<p id="who" class="muted"></p><p id="versionInstalled" class="muted"></p><div id="versionNotice" class="notice" role="alert" hidden><strong id="versionTitle"></strong><p id="versionMessage"></p><button id="versionUpdate">Actualizar aplicación</button></div><button id="new">Nueva evaluación</button>
-<div id="records"></div>
-<button id="sync">Sincronizar pendientes</button>
-<div class="readiness"><h3>Datos para trabajo sin conexión</h3><p id="eventCount"></p><p id="dpaStatus"></p><button id="refresh" class="secondary">Actualizar datos de campo</button></div>
-<details class="technical"><summary>Opciones de almacenamiento y sesión</summary><label>Importación territorial manual (.json.gz o .json)<input id="dpa" type="file" accept=".json,.gz,application/json,application/gzip"></label><button id="signout" class="secondary">Cerrar sesión</button></details>
-<p class="muted">Las solicitudes enviadas conservan su identificador y contenido. No se reemplazan automáticamente si el servidor rechaza una solicitud.</p>
+<div class="heading"><h2>Mis evaluaciones</h2><button id="lock" class="secondary compact">Bloquear</button></div>
+<p id="who" class="muted"></p><div class="readiness-badge" id="readyBadge" role="status"></div>
+<div id="versionNotice" class="notice" role="alert" hidden><strong id="versionTitle"></strong><p id="versionMessage"></p><button id="versionUpdate">Actualizar aplicación</button></div>
+<button id="new" class="primary-large">Nueva evaluación</button>
+<div class="stats" aria-label="Estado de evaluaciones"><div><strong id="draftCount">0</strong><span>Borradores</span></div><div><strong id="pendingCount">0</strong><span>Pendientes</span></div><div><strong id="sentCount">0</strong><span>Recibidas</span></div></div>
+<div id="records"></div><button id="sync" class="secondary" hidden>Sincronizar pendientes</button><p id="syncInfo" class="muted"></p>
+<details class="technical" id="settings"><summary>Configuración</summary><div class="readiness"><h3>Datos de campo</h3><p id="eventCount"></p><p id="dpaStatus"></p><button id="refresh" class="secondary">Actualizar datos de campo</button></div>
+<label>Importación territorial manual (soporte técnico)<input id="dpa" type="file" accept=".json,.gz,application/json,application/gzip"></label><button id="signout" class="secondary">Cerrar sesión</button><p id="versionInstalled" class="muted"></p></details>
 </section>
 <section id="editor" hidden>
 <div class="heading"><h2 id="sectionTitle"></h2><span id="stepNumber"></span></div>
