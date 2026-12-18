@@ -7,14 +7,16 @@ import {endpoint,preparar,rpc,PROTOCOLO} from './transport.js';
 // Release gate: only enable after institutional transport/security acceptance.
 // While false, no evaluation payload can leave the device.
 const ENABLE_UPLOAD=false;
+const APP_BUILD=4, INSTRUMENT_VERSION='0.2';
 const $=id=>document.getElementById(id), $el=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e};
 let token='',prueba='',user=null,key=null,vault=null,dpa=null,current=null,step=0,busy=false,sessionExp=0,persistQueue=Promise.resolve();
 function say(message,error=false){$('status').textContent=message;$('status').classList.toggle('error',error)}
 function show(view){for(const id of ['access','dashboard','editor'])$(id).hidden=id!==view;window.scrollTo({top:0,behavior:'instant'})}
 function connected(){return !!token&&Date.now()<sessionExp}
+function versionBlocked(){return !!vault&&((vault.versionPolicy?.minima||0)>APP_BUILD||!!vault.versionPolicy?.instrumento&&vault.versionPolicy.instrumento!==INSTRUMENT_VERSION)}
 function network(){const el=$('network');el.textContent=navigator.onLine?'Red disponible':'Sin conexión · Captura local';}
 addEventListener('online',network);addEventListener('offline',network);network();
-function enableControls(){for(const b of document.querySelectorAll('button'))b.disabled=busy; $('back').disabled=busy||step===0;if(vault)$('new').disabled=busy||!dpa||!vault.events.some(e=>e.abierto!==false)}
+function enableControls(){for(const b of document.querySelectorAll('button'))b.disabled=busy; $('back').disabled=busy||step===0;if(vault){$('new').disabled=busy||versionBlocked()||!dpa||!vault.events.some(e=>e.abierto!==false);$('sync').disabled=busy||versionBlocked();for(const b of $('records').querySelectorAll('button[data-draft]'))b.disabled=busy||versionBlocked()}}
 async function task(fn){if(busy)return;busy=true;enableControls();try{await fn()}catch(e){say(e?.message||'No se completó la operación.',true)}finally{busy=false;enableControls()}}
 function config(){return {api:endpoint(ENDPOINTS.api).href,login:endpoint(ENDPOINTS.login).href}}
 $('api').value=ENDPOINTS.api;$('login').value=ENDPOINTS.login;
@@ -53,14 +55,14 @@ $('unlock').onclick=()=>task(async()=>{
  showDashboard();if(connected()&&navigator.onLine)await prepareFieldData();else say(dpa&&vault.events.length?'Listo para trabajar sin conexión.':'Almacenamiento desbloqueado; completa la preparación en línea antes de salir.');
 });
 function showDashboard(){
- show('dashboard');$('who').textContent='Dispositivo: '+vault.owner+' · '+(connected()?'Sesión activa':'Sin sesión de servidor');
+ show('dashboard');renderVersionNotice();$('who').textContent='Dispositivo: '+vault.owner+' · '+(connected()?'Sesión activa':'Sin sesión de servidor');
  $('eventCount').textContent=vault.events.length+' eventos descargados'+(vault.eventUpdated?' · '+new Date(vault.eventUpdated).toLocaleString('es-EC'):'');
  $('dpaStatus').textContent=dpa?'Territorio preparado · '+dpa.length+' componentes':'Territorio pendiente de descargar.';
- $('new').disabled=busy||!dpa||!vault.events.some(e=>e.abierto!==false);
+ $('new').disabled=busy||versionBlocked()||!dpa||!vault.events.some(e=>e.abierto!==false);
  const parent=$('records');parent.replaceChildren();
  if(!connected()){const b=$el('button','Reautorizar sesión');b.className='secondary';b.onclick=()=>{show('access');say('Autoriza la cuenta vinculada. No es necesario recrear el almacenamiento.')};parent.append(b)}
  if(!vault.records.length)parent.append($el('p','No hay evaluaciones locales.'));
- for(const r of vault.records){const card=$el('div');card.className='record';const event=vault.events.find(x=>x.id_evento===r.evento);card.append($el('strong',event?.nombre_evento||'Evento guardado'),$el('p',({draft:'Borrador local',pending:'Pendiente de sincronización',sent:'Recibida por el servidor'})[r.status]||r.status),$el('p',r.receipt?.codigo||'ID local: '+r.id.slice(0,8)), $el('p',new Date(r.inicio).toLocaleString('es-EC')));if(r.lastError)card.append($el('p','Último intento: '+r.lastError));if(r.status==='draft'){const b=$el('button','Continuar evaluación');b.onclick=()=>{current=r;step=0;show('editor');render()};card.append(b)}parent.append(card)}
+ for(const r of vault.records){const card=$el('div');card.className='record';const event=vault.events.find(x=>x.id_evento===r.evento);card.append($el('strong',event?.nombre_evento||'Evento guardado'),$el('p',({draft:'Borrador local',pending:'Pendiente de sincronización',sent:'Recibida por el servidor'})[r.status]||r.status),$el('p',r.receipt?.codigo||'ID local: '+r.id.slice(0,8)), $el('p',new Date(r.inicio).toLocaleString('es-EC')));if(r.lastError)card.append($el('p','Último intento: '+r.lastError));if(r.status==='draft'){const b=$el('button','Continuar evaluación');b.dataset.draft='1';b.disabled=versionBlocked();b.onclick=()=>{if(versionBlocked())return say('Actualiza la aplicación. El borrador se conserva.',true);current=r;step=0;show('editor');render()};card.append(b)}parent.append(card)}
 }
 async function refreshEvents(){
  if(!connected())throw Error('Reautoriza tu sesión en línea.');
@@ -71,9 +73,24 @@ async function refreshEvents(){
  vault.events=[...fresh,...vault.events.filter(e=>!seen.has(e.id_evento)&&vault.records.some(x=>x.evento===e.id_evento)).map(e=>({...e,abierto:false}))];
  vault.eventUpdated=new Date().toISOString();await saveVault();
 }
+function renderVersionNotice(){
+ const p=vault?.versionPolicy,blocked=versionBlocked(),optional=!!p&&p.vigente>APP_BUILD&&!blocked;
+ $('versionNotice').hidden=!(blocked||optional);
+ $('versionTitle').textContent=blocked?'Actualización obligatoria':'Actualización disponible';
+ $('versionMessage').textContent=blocked?'Actualiza la aplicación para iniciar nuevas evaluaciones o sincronizar. Tus borradores y archivos permanecen cifrados. '+(p?.mensaje||''):'Hay una versión más reciente. '+(p?.mensaje||'');
+ $('versionInstalled').textContent='Compilación '+APP_BUILD+' · Instrumento '+INSTRUMENT_VERSION;
+}
+async function checkVersion(){
+ const r=await rpc(vault.config.api,'ping');const p=r.version;
+ if(r.protocolo!==PROTOCOLO||!p||!Number.isSafeInteger(p.vigente)||!Number.isSafeInteger(p.minima)||p.minima<1||p.minima>p.vigente||typeof p.instrumento!=='string')throw Error('Política de versiones aún no disponible. Se conserva la última política conocida.');
+ vault.versionPolicy={vigente:p.vigente,minima:p.minima,instrumento:p.instrumento,mensaje:String(p.mensaje||'').slice(0,240),comprobadaEn:new Date().toISOString()};
+ await saveVault();renderVersionNotice();return r;
+}
 async function prepareFieldData(){
  if(!connected()||!navigator.onLine){showDashboard();say('Sin sesión o conexión. Se conservan los insumos locales.');return;}
- ensureBound();say('Preparando eventos y territorio…');const issues=[];
+ ensureBound();say('Comprobando versión y preparando datos…');const issues=[];
+ try{await checkVersion()}catch(e){issues.push('Versión: '+e.message)}
+ if(versionBlocked()){showDashboard();say('Actualización obligatoria. No se modificaron los borradores.',true);return;}
  try{await refreshEvents()}catch(e){issues.push('Eventos: '+e.message)}
  try{await refreshDpa()}catch(e){issues.push('Territorio: '+(e.message==='ACCION_NO_PERMITIDA'?'El servidor aún no tiene habilitada la descarga automática. Usa el paquete local o consulta al administrador.':e.message))}
  showDashboard();const ready=!!dpa&&vault.events.some(e=>e.abierto!==false);
@@ -127,9 +144,11 @@ $('dpa').onchange=()=>task(async()=>{
  await putDpa(key,data);dpa=data;delete vault.dpaVersion;await saveVault();$('dpa').value='';showDashboard();say('Paquete territorial local cifrado; el servidor verificará la asignación definitiva.');
 });
 $('new').onclick=()=>task(async()=>{
+ if(connected()&&navigator.onLine){try{await checkVersion()}catch(e){say(e.message,true);if(!vault.versionPolicy)throw e;}}
+ if(versionBlocked())throw Error('Actualiza la aplicación antes de comenzar una nueva evaluación.');
  if(!vault.events.some(e=>e.abierto!==false))throw Error('No hay eventos abiertos descargados.');
  if(!dpa)throw Error('Importa el paquete territorial oficial antes de iniciar.');
- const inicio=new Date().toISOString();current={id:crypto.randomUUID(),req:null,inicio,fechaInspeccion:inicio,evento:'',a:{},geo:null,fotos:[],clasConfirmada:false,status:'draft',v:''};vault.records.push(current);step=0;await saveVault();show('editor');render();say('Evaluación local iniciada.');
+ const inicio=new Date().toISOString();current={id:crypto.randomUUID(),req:null,inicio,fechaInspeccion:inicio,evento:'',a:{},geo:null,fotos:[],clasConfirmada:false,status:'draft',v:'',versionApp:APP_BUILD,versionInstrumento:INSTRUMENT_VERSION};vault.records.push(current);step=0;await saveVault();show('editor');render();say('Evaluación local iniciada.');
 });
 function update(n,v){
  current.a[n]=v;
@@ -204,6 +223,7 @@ $('back').onclick=()=>task(async()=>{await saveVault();if(step>0)step--;render()
 $('next').onclick=()=>task(async()=>{
  if(!current.evento)throw Error('Selecciona un evento.');
  if(step<M.sections.length){const result=verificar_(M,current.a);const err=result.errors.find(e=>e.s===step);if(err)throw Error(err.msg);await saveVault();step++;render();window.scrollTo({top:0,behavior:'instant'});return}
+ if(versionBlocked())throw Error('Actualiza la aplicación antes de finalizar. Guarda el borrador.');
  const a=validateFinal(),geo={...current.geo};delete geo.ubicacionLocal;
  // Freeze the exact payload for retries. Server idempotency depends on identical content and req.
  current.req=crypto.randomUUID();current.payload={id:current.id,req:current.req,v:current.v,inicio:current.inicio,fechaInspeccion:current.fechaInspeccion,evento:current.evento,a,geo,fotos:structuredClone(current.fotos),borrador:false,acepto:true,clasConfirmada:true};
@@ -214,11 +234,33 @@ $('save').onclick=()=>task(async()=>{await saveVault();current=null;showDashboar
 $('sync').onclick=()=>task(async()=>{
  if(!ENABLE_UPLOAD)throw Error('Recepción deshabilitada en esta versión de desarrollo. Los registros continúan cifrados y pendientes.');
  if(!connected()||!navigator.onLine)throw Error('Se requiere conexión y sesión institucional activa.');ensureBound();
- const ping=await rpc(vault.config.api,'ping');if(ping.protocolo!==PROTOCOLO||ping.recepcion!==true)throw Error('El servidor no admite recepción.');
+ const ping=await checkVersion();if(versionBlocked())throw Error('Actualización obligatoria. Los pendientes se conservan.');if(ping.recepcion!==true)throw Error('El servidor no admite recepción.');
  for(const item of vault.records.filter(r=>r.status==='pending')){
-  try{const result=await rpc(vault.config.api,'guardar',{token,registro:item.payload});if(result.id!==item.id||result.estado!=='RECIBIDO'||!result.codigo)throw Error('Respuesta de recepción no reconocida.');item.receipt=result;item.status='sent';delete item.lastError;await saveVault()}
+  try{const result=await rpc(vault.config.api,'guardar',{token,registro:item.payload,versionApp:APP_BUILD,versionInstrumento:item.versionInstrumento||INSTRUMENT_VERSION});if(result.id!==item.id||result.estado!=='RECIBIDO'||!result.codigo)throw Error('Respuesta de recepción no reconocida.');item.receipt=result;item.status='sent';delete item.lastError;await saveVault()}
   catch(e){item.lastError=e.message;await saveVault();break}
  }showDashboard();say('Sincronización finalizada. Revisa el estado de cada registro.');
 });
-if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>say('El navegador no pudo habilitar el uso offline.',true));
+let swRegistration=null;
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').then(r=>{swRegistration=r}).catch(()=>say('El navegador no pudo habilitar el uso offline.',true));
+$('versionUpdate').onclick=()=>task(async()=>{
+ if(!navigator.onLine)throw Error('Conecta a internet para actualizar. Los datos locales se conservan.');
+ if(vault)await saveVault();
+ if(!swRegistration){location.reload();return;}
+ say('Buscando una versión nueva…');
+ await swRegistration.update();
+ const waiting=swRegistration.waiting;
+ if(waiting){
+  navigator.serviceWorker.addEventListener('controllerchange',()=>location.reload(),{once:true});
+  waiting.postMessage({type:'ATC45_SKIP_WAITING'});
+  setTimeout(()=>location.reload(),8000);return;
+ }
+ if(swRegistration.installing){
+  const worker=swRegistration.installing;
+  await new Promise(resolve=>{const t=setTimeout(resolve,10000);worker.addEventListener('statechange',()=>{if(['installed','activated','redundant'].includes(worker.state)){clearTimeout(t);resolve()}})});
+  if(swRegistration.waiting){navigator.serviceWorker.addEventListener('controllerchange',()=>location.reload(),{once:true});swRegistration.waiting.postMessage({type:'ATC45_SKIP_WAITING'});setTimeout(()=>location.reload(),8000);return;}
+ }
+ location.reload();
+});
+addEventListener('online',()=>{if(vault&&connected()&&!busy&&!$('dashboard').hidden)task(async()=>{await checkVersion();showDashboard();if(versionBlocked())say('Actualización obligatoria. Los datos locales se conservan.',true)})});
+
 (async()=>{try{$('createVault').hidden=!!(await get('salt'));}catch(e){say('No se pudo abrir el almacenamiento local. '+e.message,true)}})();

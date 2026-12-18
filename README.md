@@ -2,7 +2,7 @@
 
 Aplicación móvil para la evaluación rápida de daños en infraestructura por eventos adversos (ATC-45). MIT–SNGR. 17 de diciembre de 2026.
 
-## Estado: candidato PWA dev-003
+## Estado: candidato PWA dev-004
 
 Implementación de la interfaz móvil derivada del modelo v023 y de las funciones v026 del servidor ATC-45. Se conserva el instrumento de 78 elementos y 11 secciones, sus dominios, dependencias, cálculos originales, clasificación confirmada por el evaluador y requisitos de evidencias. No constituye aprobación metodológica del MIT: las ponderaciones suman 160% y una referencia histórica del XLSForm es inconsistente; se conserva para equivalencia y se advierte en la interfaz.
 
@@ -40,3 +40,6 @@ Repositorio público por decisión del responsable. El portal web institucional 
 
 ### Preparación automática (dev-003)
 Después de una autorización válida y del desbloqueo, se actualizan eventos y, cuando el API ofrece `dpa_info` y `dpa_chunk`, se descarga el paquete territorial autenticado por fragmentos, se compara SHA-256 y se cifra localmente. Se conserva el paquete anterior si falla la descarga. La importación manual permanece como recuperación. Requiere sustituir ApiMovil.gs por v028 y publicar una nueva versión de la implementación del API (sin cambiar su URL); recepción permanece deshabilitada.
+
+### Control de versiones (dev-004)
+Compilación instalada: 4; instrumento 0.2. El API v029 entrega política vigente y mínima en ping; la PWA registra la última política conocida de forma cifrada y bloquea nuevas capturas/sincronización si la versión queda debajo de la mínima. El botón de actualización solicita la nueva versión del service worker sin borrar IndexedDB. Los pendientes conservan su contenido e instrumento. El primer arranque sin red no puede conocer cambios posteriores a la última consulta; el backend rechaza versiones incompatibles al sincronizar. Configurar la política desde el portal solo después de validar la publicación. La recepción real conserva sus dos barreras de seguridad.
